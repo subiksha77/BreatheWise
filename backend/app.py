@@ -51,6 +51,8 @@ def create_app(config_object=None):
     CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}}, supports_credentials=True)
     db.init_app(app)
     jwt.init_app(app)
+    if "ssl" in app.config.get("SQLALCHEMY_ENGINE_OPTIONS", {}).get("connect_args", {}):
+        logger.info("MySQL TLS certificate and hostname verification are enabled.")
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(profile_bp)
@@ -68,9 +70,9 @@ def create_app(config_object=None):
     def health():
         try:
             db.session.execute(text("SELECT 1"))
-        except SQLAlchemyError:
+        except SQLAlchemyError as exc:
             db.session.rollback()
-            logger.exception("Database health check failed.")
+            logger.error("Database health check failed; error_type=%s.", type(exc).__name__)
             return jsonify({"status": "unavailable", "database": "unavailable"}), 503
         return jsonify({"status": "ok", "database": "connected", "service": "BreatheWise"}), 200
 
@@ -84,7 +86,11 @@ def create_app(config_object=None):
         return jsonify({"error": "An internal server error occurred."}), 500
 
     with app.app_context():
-        db.create_all()
+        try:
+            db.create_all()
+        except SQLAlchemyError as exc:
+            logger.error("Database initialization failed; error_type=%s.", type(exc).__name__)
+            raise
 
     return app
 

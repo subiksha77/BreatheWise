@@ -1,4 +1,5 @@
 import os
+import ssl
 from datetime import timedelta
 from urllib.parse import quote_plus
 from dotenv import load_dotenv
@@ -12,7 +13,7 @@ def build_mysql_uri() -> str:
     explicit_url = os.getenv("DATABASE_URL")
     if explicit_url:
         url = make_url(explicit_url)
-        if url.drivername == "mysql":
+        if url.get_backend_name() == "mysql":
             url = url.set(drivername="mysql+pymysql")
         return url.render_as_string(hide_password=False)
 
@@ -24,6 +25,28 @@ def build_mysql_uri() -> str:
     return f"mysql+pymysql://{user}:{password}@{host}:{port}/{db_name}?charset=utf8mb4"
 
 
+def build_sqlalchemy_engine_options(database_uri: str) -> dict:
+    options = {
+        "pool_pre_ping": True,
+        "pool_recycle": 280,
+    }
+
+    if make_url(database_uri).get_backend_name() == "mysql":
+        ca_path = os.getenv("DB_SSL_CA", "").strip() or None
+        try:
+            tls_context = ssl.create_default_context(cafile=ca_path)
+        except (OSError, ssl.SSLError) as exc:
+            raise RuntimeError(
+                "Could not load the configured database CA certificate or system CA store."
+            ) from exc
+
+        tls_context.verify_mode = ssl.CERT_REQUIRED
+        tls_context.check_hostname = True
+        options["connect_args"] = {"ssl": tls_context}
+
+    return options
+
+
 class Config:
     SECRET_KEY = os.getenv("SECRET_KEY", "dev-only-change-in-production")
     JWT_SECRET_KEY = os.getenv("JWT_SECRET_KEY", "dev-jwt-only-change-in-production")
@@ -32,10 +55,7 @@ class Config:
 
     SQLALCHEMY_DATABASE_URI = build_mysql_uri()
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SQLALCHEMY_ENGINE_OPTIONS = {
-        "pool_pre_ping": True,
-        "pool_recycle": 280,
-    }
+    SQLALCHEMY_ENGINE_OPTIONS = build_sqlalchemy_engine_options(SQLALCHEMY_DATABASE_URI)
 
     CORS_ORIGINS = [
         origin.strip()

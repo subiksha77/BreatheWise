@@ -1,10 +1,12 @@
 import os
+import ssl
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 import pytest
+from sqlalchemy import create_engine
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
@@ -12,7 +14,11 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("TEST_DATABASE_URL", "sqlite:///:memory:")
 
 from app import create_app
-from config import TestingConfig, build_mysql_uri
+from config import (
+    TestingConfig,
+    build_mysql_uri,
+    build_sqlalchemy_engine_options,
+)
 from extensions import db
 from services import GeminiService
 from services.environmental_service import EnvironmentalService
@@ -67,13 +73,33 @@ def test_health_checks_database(client):
 def test_mysql_database_url_uses_pymysql_driver(monkeypatch):
     monkeypatch.setenv(
         "DATABASE_URL",
-        "mysql://test_user:test_password@db.example:4000/breathewise?ssl_verify_cert=true",
+        "mysql://db.example:4000/breathewise?ssl_verify_cert=true",
     )
 
     assert build_mysql_uri() == (
-        "mysql+pymysql://test_user:test_password@db.example:4000/"
-        "breathewise?ssl_verify_cert=true"
+        "mysql+pymysql://db.example:4000/breathewise?ssl_verify_cert=true"
     )
+
+
+def test_mysql_engine_options_require_verified_tls(monkeypatch):
+    monkeypatch.delenv("DB_SSL_CA", raising=False)
+
+    uri = "mysql+pymysql://db.example:4000/breathewise"
+    options = build_sqlalchemy_engine_options(uri)
+    tls_context = options["connect_args"]["ssl"]
+    engine = create_engine(uri, **options)
+
+    assert tls_context.verify_mode == ssl.CERT_REQUIRED
+    assert tls_context.check_hostname is True
+    assert engine.dialect.name == "mysql"
+    assert engine.dialect.driver == "pymysql"
+    engine.dispose()
+
+
+def test_sqlite_engine_options_do_not_enable_mysql_tls():
+    options = build_sqlalchemy_engine_options("sqlite:///:memory:")
+
+    assert "connect_args" not in options
 
 
 def test_production_requires_distinct_strong_secrets(monkeypatch):
