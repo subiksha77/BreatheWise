@@ -5,8 +5,8 @@ from flask_cors import CORS
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from config import Config, TestingConfig
-from extensions import db, jwt
+from config import Config
+from extensions import db, jwt, migrate
 from models import *
 from routes.auth_routes import auth_bp
 from routes.profile_routes import profile_bp
@@ -51,6 +51,7 @@ def create_app(config_object=None):
     CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}}, supports_credentials=True)
     db.init_app(app)
     jwt.init_app(app)
+    migrate.init_app(app, db)
     if "ssl" in app.config.get("SQLALCHEMY_ENGINE_OPTIONS", {}).get("connect_args", {}):
         logger.info("MySQL TLS certificate and hostname verification are enabled.")
 
@@ -84,13 +85,6 @@ def create_app(config_object=None):
     def internal_error(error):
         logger.exception("Unhandled server error.", exc_info=error)
         return jsonify({"error": "An internal server error occurred."}), 500
-
-    with app.app_context():
-        try:
-            db.create_all()
-        except SQLAlchemyError as exc:
-            logger.error("Database initialization failed; error_type=%s.", type(exc).__name__)
-            raise
 
     return app
 

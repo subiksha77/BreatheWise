@@ -1,0 +1,25 @@
+# BreatheWise database migrations
+
+The Flask application does not create or alter database tables during startup.
+Apply reviewed schema changes explicitly from the `backend` directory:
+
+```powershell
+python -m flask --app app db upgrade
+```
+
+Run this command using a dedicated migration database account before deploying
+the application. The initial migration creates missing application tables and
+skips tables that already exist. It does not alter existing tables or delete
+records. Review the live schema against the SQLAlchemy models before applying
+the migration to a database that already contains tables; skipped tables are
+not automatically reconciled with model changes.
+
+The migration account needs permission to inspect the schema, create tables
+and indexes, and create foreign keys (`SELECT`, `CREATE`, `INDEX`, and
+`REFERENCES`; grant additional privileges only for reviewed future migrations).
+The Render web-service account should have only the data-access privileges the
+application needs (`SELECT`, `INSERT`, `UPDATE`, and `DELETE`) and should not
+have schema-creation privileges.
+
+The initial migration is intentionally irreversible. Do not use `flask db
+downgrade` to remove application tables.

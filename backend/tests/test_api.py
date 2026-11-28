@@ -139,6 +139,26 @@ def test_production_cors_allows_configured_vercel_origin(monkeypatch):
     assert response.headers["Access-Control-Allow-Origin"] == origin
 
 
+def test_production_startup_does_not_create_database_tables(monkeypatch):
+    origin = "https://breathewise.vercel.app"
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("CORS_ORIGINS", origin)
+
+    class ProductionConfig:
+        TESTING = False
+        SECRET_KEY = "s" * 40
+        JWT_SECRET_KEY = "j" * 40
+        CORS_ORIGINS = [origin]
+        SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+        SQLALCHEMY_ENGINE_OPTIONS = {}
+
+    with patch("app.db.create_all") as create_all:
+        app = create_app(ProductionConfig)
+
+    create_all.assert_not_called()
+    assert "db" in app.cli.commands
+
+
 def test_registration_login_and_protected_profile(client):
     headers = register_and_authenticate(client)
     assert client.get("/api/profile", headers=headers).status_code == 200
