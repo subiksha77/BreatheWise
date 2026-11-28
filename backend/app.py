@@ -20,10 +20,33 @@ def create_app(config_object=None):
     app = Flask(__name__)
     app.config.from_object(config_object or Config)
 
-    if not app.config.get("TESTING") and os.getenv("APP_ENV", "development").lower() == "production":
+    is_production = os.getenv("APP_ENV", "development").lower() == "production"
+    if not app.config.get("TESTING") and is_production:
         unsafe_values = {"dev-only-change-in-production", "dev-jwt-only-change-in-production"}
-        if app.config.get("SECRET_KEY") in unsafe_values or app.config.get("JWT_SECRET_KEY") in unsafe_values:
-            raise RuntimeError("SECRET_KEY and JWT_SECRET_KEY must be configured before production startup.")
+        secret_key = str(app.config.get("SECRET_KEY") or "").strip()
+        jwt_secret_key = str(app.config.get("JWT_SECRET_KEY") or "").strip()
+        if (
+            len(secret_key) < 32
+            or len(jwt_secret_key) < 32
+            or secret_key in unsafe_values
+            or jwt_secret_key in unsafe_values
+            or secret_key == jwt_secret_key
+        ):
+            raise RuntimeError(
+                "Set distinct SECRET_KEY and JWT_SECRET_KEY values of at least 32 characters before production startup."
+            )
+        cors_origins = app.config.get("CORS_ORIGINS", [])
+        if (
+            not os.getenv("CORS_ORIGINS", "").strip()
+            or not cors_origins
+            or any(not origin.startswith("https://") for origin in cors_origins)
+        ):
+            raise RuntimeError(
+                "Set CORS_ORIGINS to the exact HTTPS frontend origin(s) before production startup."
+            )
+        if "*" in cors_origins:
+            raise RuntimeError("Wildcard CORS origins are not allowed in production.")
+        app.config["DEBUG"] = False
 
     CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}}, supports_credentials=True)
     db.init_app(app)
@@ -70,4 +93,9 @@ app = create_app()
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")), debug=os.getenv("FLASK_DEBUG", "0") == "1")
+    production = os.getenv("APP_ENV", "development").lower() == "production"
+    app.run(
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "5000")),
+        debug=not production and os.getenv("FLASK_DEBUG", "0") == "1",
+    )

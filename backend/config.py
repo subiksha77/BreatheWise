@@ -2,6 +2,7 @@ import os
 from datetime import timedelta
 from urllib.parse import quote_plus
 from dotenv import load_dotenv
+from sqlalchemy.engine import make_url
 
 backend_env = os.path.join(os.path.dirname(__file__), ".env")
 load_dotenv(backend_env, override=False)
@@ -10,7 +11,10 @@ load_dotenv(backend_env, override=False)
 def build_mysql_uri() -> str:
     explicit_url = os.getenv("DATABASE_URL")
     if explicit_url:
-        return explicit_url
+        url = make_url(explicit_url)
+        if url.drivername == "mysql":
+            url = url.set(drivername="mysql+pymysql")
+        return url.render_as_string(hide_password=False)
 
     user = os.getenv("DB_USER", "root")
     password = quote_plus(os.getenv("DB_PASSWORD", ""))

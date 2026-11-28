@@ -3,8 +3,11 @@ BreatheWise - Full City & Endpoint Test Suite
 """
 import requests
 import json
+import secrets
 import time
 import sys
+from sqlalchemy import create_engine, text
+from config import build_mysql_uri
 
 BASE = "http://localhost:5000/api"
 results = []
@@ -80,12 +83,14 @@ for city, lat, lon in cities:
 print("\n=== AUTHENTICATION ===")
 ts = int(time.time())
 email = f"autotest_{ts}@breathewise.com"
+test_password = secrets.token_urlsafe(24)
+wrong_password = secrets.token_urlsafe(24)
 
 # Registration
 r = requests.post(f"{BASE}/auth/register", json={
     "name": "Auto Test",
     "email": email,
-    "password": "StrongPass123!",
+    "password": test_password,
     "city": "Trichy",
     "latitude": 10.80289,
     "longitude": 78.69875
@@ -94,12 +99,12 @@ test("User registration", r.status_code == 201, r.json().get("message", r.json()
 token = r.json().get("access_token", "")
 
 # Login
-r2 = requests.post(f"{BASE}/auth/login", json={"email": email, "password": "StrongPass123!"}, timeout=15)
+r2 = requests.post(f"{BASE}/auth/login", json={"email": email, "password": test_password}, timeout=15)
 test("User login", r2.status_code == 200, r2.json().get("message", r2.json().get("error", "")))
 login_token = r2.json().get("access_token", token)
 
 # Wrong password
-r3 = requests.post(f"{BASE}/auth/login", json={"email": email, "password": "WrongPassword"}, timeout=15)
+r3 = requests.post(f"{BASE}/auth/login", json={"email": email, "password": wrong_password}, timeout=15)
 test("Wrong password rejected", r3.status_code == 401, r3.json().get("error", "")[:50])
 
 headers = {"Authorization": f"Bearer {login_token}"}
@@ -115,22 +120,25 @@ test("Logout", r5.status_code == 200, r5.json().get("message", "")[:50])
 
 # ── MYSQL PERSISTENCE ─────────────────────────────────────────────────────────
 print("\n=== MYSQL PERSISTENCE ===")
-import pymysql
+engine = create_engine(build_mysql_uri(), pool_pre_ping=True)
 try:
-    conn = pymysql.connect(host="localhost", user="root", password="Root@12345", db="urban_air_quality")
-    cur = conn.cursor()
-    cur.execute("SELECT id, name, email, city FROM users WHERE email = %s", (email,))
-    row = cur.fetchone()
-    test("User persisted in MySQL", row is not None, f"id={row[0] if row else 'NOT FOUND'}, city={row[3] if row else 'N/A'}")
-    cur.execute("SELECT COUNT(*) FROM users")
-    count = cur.fetchone()[0]
-    test("MySQL user count > 0", count > 0, f"total_users={count}")
-    cur.execute("SELECT COUNT(*) FROM saved_locations WHERE user_id = (SELECT id FROM users WHERE email = %s)", (email,))
-    loc_count = cur.fetchone()[0]
-    test("Default location saved in MySQL", loc_count > 0, f"locations={loc_count}")
-    conn.close()
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT id, name, email, city FROM users WHERE email = :email"),
+            {"email": email},
+        ).first()
+        test("User persisted in MySQL", row is not None, f"id={row[0] if row else 'NOT FOUND'}, city={row[3] if row else 'N/A'}")
+        count = conn.execute(text("SELECT COUNT(*) FROM users")).scalar_one()
+        test("MySQL user count > 0", count > 0, f"total_users={count}")
+        loc_count = conn.execute(
+            text("SELECT COUNT(*) FROM saved_locations WHERE user_id = (SELECT id FROM users WHERE email = :email)"),
+            {"email": email},
+        ).scalar_one()
+        test("Default location saved in MySQL", loc_count > 0, f"locations={loc_count}")
 except Exception as e:
-    test("MySQL connection", False, str(e)[:100])
+    test("MySQL connection", False, type(e).__name__)
+finally:
+    engine.dispose()
 
 # ── SAVED LOCATIONS ───────────────────────────────────────────────────────────
 print("\n=== SAVED LOCATIONS ===")

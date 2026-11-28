@@ -12,7 +12,7 @@ os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("TEST_DATABASE_URL", "sqlite:///:memory:")
 
 from app import create_app
-from config import TestingConfig
+from config import TestingConfig, build_mysql_uri
 from extensions import db
 from services import GeminiService
 from services.environmental_service import EnvironmentalService
@@ -62,6 +62,55 @@ def test_health_checks_database(client):
     response = client.get("/api/health")
     assert response.status_code == 200
     assert response.get_json()["database"] == "connected"
+
+
+def test_mysql_database_url_uses_pymysql_driver(monkeypatch):
+    monkeypatch.setenv(
+        "DATABASE_URL",
+        "mysql://test_user:test_password@db.example:4000/breathewise?ssl_verify_cert=true",
+    )
+
+    assert build_mysql_uri() == (
+        "mysql+pymysql://test_user:test_password@db.example:4000/"
+        "breathewise?ssl_verify_cert=true"
+    )
+
+
+def test_production_requires_distinct_strong_secrets(monkeypatch):
+    class InsecureProductionConfig:
+        TESTING = False
+        SECRET_KEY = "too-short"
+        JWT_SECRET_KEY = "also-too-short"
+
+    monkeypatch.setenv("APP_ENV", "production")
+
+    with pytest.raises(RuntimeError, match="distinct SECRET_KEY and JWT_SECRET_KEY"):
+        create_app(InsecureProductionConfig)
+
+
+def test_production_cors_allows_configured_vercel_origin(monkeypatch):
+    origin = "https://breathewise.vercel.app"
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("CORS_ORIGINS", origin)
+
+    class ProductionConfig:
+        TESTING = False
+        SECRET_KEY = "s" * 40
+        JWT_SECRET_KEY = "j" * 40
+        CORS_ORIGINS = [origin]
+        SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+        SQLALCHEMY_ENGINE_OPTIONS = {}
+
+    app = create_app(ProductionConfig)
+    response = app.test_client().options(
+        "/api/health",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+
+    assert response.headers["Access-Control-Allow-Origin"] == origin
 
 
 def test_registration_login_and_protected_profile(client):
