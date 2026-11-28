@@ -1,0 +1,73 @@
+import os
+import logging
+from flask import Flask, jsonify
+from flask_cors import CORS
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
+from config import Config, TestingConfig
+from extensions import db, jwt
+from models import *
+from routes.auth_routes import auth_bp
+from routes.profile_routes import profile_bp
+from routes.location_routes import location_bp
+from routes.environmental_routes import environmental_bp
+
+logger = logging.getLogger(__name__)
+
+
+def create_app(config_object=None):
+    app = Flask(__name__)
+    app.config.from_object(config_object or Config)
+
+    if not app.config.get("TESTING") and os.getenv("APP_ENV", "development").lower() == "production":
+        unsafe_values = {"dev-only-change-in-production", "dev-jwt-only-change-in-production"}
+        if app.config.get("SECRET_KEY") in unsafe_values or app.config.get("JWT_SECRET_KEY") in unsafe_values:
+            raise RuntimeError("SECRET_KEY and JWT_SECRET_KEY must be configured before production startup.")
+
+    CORS(app, resources={r"/api/*": {"origins": app.config["CORS_ORIGINS"]}}, supports_credentials=True)
+    db.init_app(app)
+    jwt.init_app(app)
+
+    app.register_blueprint(auth_bp)
+    app.register_blueprint(profile_bp)
+    app.register_blueprint(location_bp)
+    app.register_blueprint(environmental_bp)
+
+    from routes.ai_routes import ai_bp
+    from routes.sustainability_routes import sustainability_bp
+    from routes.impact_routes import impact_bp
+    app.register_blueprint(ai_bp)
+    app.register_blueprint(sustainability_bp)
+    app.register_blueprint(impact_bp)
+
+    @app.get("/api/health")
+    def health():
+        try:
+            db.session.execute(text("SELECT 1"))
+        except SQLAlchemyError:
+            db.session.rollback()
+            logger.exception("Database health check failed.")
+            return jsonify({"status": "unavailable", "database": "unavailable"}), 503
+        return jsonify({"status": "ok", "database": "connected", "service": "BreatheWise"}), 200
+
+    @app.errorhandler(404)
+    def not_found(error):
+        return jsonify({"error": "Resource not found."}), 404
+
+    @app.errorhandler(500)
+    def internal_error(error):
+        logger.exception("Unhandled server error.", exc_info=error)
+        return jsonify({"error": "An internal server error occurred."}), 500
+
+    with app.app_context():
+        db.create_all()
+
+    return app
+
+
+app = create_app()
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=int(os.getenv("PORT", "5000")), debug=os.getenv("FLASK_DEBUG", "0") == "1")

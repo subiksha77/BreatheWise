@@ -1,0 +1,44 @@
+# Environment variables
+.env
+backend/.env
+frontend/.env
+*.env.local
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+instance/
+*.db
+*.sqlite
+*.sqlite3
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+*.log
+output.txt
+pytest_output.txt
+test_err.txt
+test_out.txt
+test_output.txt
+backend/result.txt
+backend/test_result.txt
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
