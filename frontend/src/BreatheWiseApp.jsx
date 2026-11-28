@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter, NavLink, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
-import axios from 'axios'
+import api, { getApiErrorMessage as errorText } from './api.js'
 import {
   Activity, ArrowRight, Bot, Check, ChevronDown, CloudSun, Eye, EyeOff,
   Heart, Leaf, LayoutDashboard, LocateFixed, LogOut, MapPin, Menu, MessageCircle, Moon,
@@ -14,13 +14,6 @@ import { CircleMarker, MapContainer, TileLayer, useMapEvents } from 'react-leafl
 import 'leaflet/dist/leaflet.css'
 import './App.css'
 import './BreatheWiseApp.css'
-
-const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || 'http://localhost:5000/api', timeout: 15000 })
-api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('breathewise_token')
-  if (token) config.headers.Authorization = `Bearer ${token}`
-  return config
-})
 
 function getLocationStorageKey() {
   try {
@@ -94,10 +87,6 @@ function useLocation() {
     setLocation(next)
     window.dispatchEvent(new Event('breathewise-location-change'))
   }]
-}
-
-function errorText(error) {
-  return error?.response?.data?.error || error?.response?.data?.message || error?.message || 'Something went wrong. Please try again.'
 }
 
 function aqiInfo(value) {
