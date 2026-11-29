@@ -7,10 +7,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.exc import OperationalError
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
-os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 os.environ.setdefault("TEST_DATABASE_URL", "sqlite:///:memory:")
 
 from app import create_app
@@ -71,6 +71,18 @@ def test_health_checks_database(client):
     assert response.get_json()["database"] == "connected"
 
 
+def test_health_reports_database_failure_without_driver_message(client, caplog):
+    driver_error = Exception(2003, "private connection details")
+    database_error = OperationalError("SELECT 1", {}, driver_error)
+    with patch.object(db.session, "execute", side_effect=database_error):
+        response = client.get("/api/health")
+
+    assert response.status_code == 503
+    assert response.get_json() == {"status": "unavailable", "database": "unavailable"}
+    assert "driver_error_code=2003" in caplog.text
+    assert "private connection details" not in caplog.text
+
+
 def test_api_root_returns_service_status(client):
     response = client.get("/api")
     assert response.status_code == 200
@@ -84,12 +96,46 @@ def test_api_root_returns_service_status(client):
 def test_mysql_database_url_uses_pymysql_driver(monkeypatch):
     monkeypatch.setenv(
         "DATABASE_URL",
-        "mysql://db.example:4000/breathewise?ssl_verify_cert=true",
+        "mysql://dbuser:dbpass@db.example:4000/breathewise?ssl_verify_cert=true",
     )
 
     assert build_mysql_uri() == (
-        "mysql+pymysql://db.example:4000/breathewise?ssl_verify_cert=true"
+        "mysql+pymysql://dbuser:dbpass@db.example:4000/breathewise?ssl_verify_cert=true"
     )
+
+
+def test_non_mysql_database_url_does_not_override_complete_mysql_settings(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://postgres:ignored@db.example/breathewise")
+    monkeypatch.setenv("DB_HOST", "mysql.example")
+    monkeypatch.setenv("DB_PORT", "3306")
+    monkeypatch.setenv("DB_NAME", "breathewise")
+    monkeypatch.setenv("DB_USER", "breathewise_user")
+    monkeypatch.setenv("DB_PASSWORD", "mysql-password")
+
+    assert build_mysql_uri() == (
+        "mysql+pymysql://breathewise_user:mysql-password@mysql.example:3306/"
+        "breathewise?charset=utf8mb4"
+    )
+
+
+def test_invalid_database_url_without_complete_mysql_settings_fails_safely(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:private@db.example/breathewise")
+    for key in ("DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"):
+        monkeypatch.delenv(key, raising=False)
+
+    with pytest.raises(RuntimeError, match="DATABASE_URL must use MySQL") as error:
+        build_mysql_uri()
+
+    assert "private" not in str(error.value)
+
+
+def test_production_requires_explicit_mysql_configuration(monkeypatch):
+    monkeypatch.setenv("APP_ENV", "production")
+    for key in ("DATABASE_URL", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD"):
+        monkeypatch.delenv(key, raising=False)
+
+    with pytest.raises(RuntimeError, match="Production requires a valid MySQL"):
+        build_mysql_uri()
 
 
 def test_mysql_engine_options_require_verified_tls(monkeypatch):
@@ -105,6 +151,16 @@ def test_mysql_engine_options_require_verified_tls(monkeypatch):
     assert engine.dialect.name == "mysql"
     assert engine.dialect.driver == "pymysql"
     engine.dispose()
+
+
+def test_mysql_loopback_does_not_require_tls_without_a_ca(monkeypatch):
+    monkeypatch.delenv("DB_SSL_CA", raising=False)
+
+    options = build_sqlalchemy_engine_options(
+        "mysql+pymysql://dbuser:dbpass@127.0.0.1:3306/breathewise"
+    )
+
+    assert "connect_args" not in options
 
 
 def test_sqlite_engine_options_do_not_enable_mysql_tls():

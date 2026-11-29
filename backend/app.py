@@ -86,7 +86,19 @@ def create_app(config_object=None):
             db.session.execute(text("SELECT 1"))
         except SQLAlchemyError as exc:
             db.session.rollback()
-            logger.error("Database health check failed; error_type=%s.", type(exc).__name__)
+            driver_error = getattr(exc, "orig", None)
+            driver_args = getattr(driver_error, "args", ())
+            driver_code = (
+                driver_args[0]
+                if driver_args and isinstance(driver_args[0], int)
+                else "unknown"
+            )
+            logger.error(
+                "Database health check failed; sqlalchemy_error_type=%s driver_error_type=%s driver_error_code=%s.",
+                type(exc).__name__,
+                type(driver_error).__name__ if driver_error else "unknown",
+                driver_code,
+            )
             return jsonify({"status": "unavailable", "database": "unavailable"}), 503
         return jsonify({"status": "ok", "database": "connected", "service": "BreatheWise"}), 200
 

@@ -105,10 +105,12 @@ Set these Render environment variables (database and API credentials must be ent
 - `DATABASE_URL=mysql+pymysql://<user>:<password>@<host>:<port>/<database>?charset=utf8mb4` (or configure `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`; this app is configured for MySQL)
 - `SECRET_KEY` and `JWT_SECRET_KEY`: separate, random values of at least 32 characters
 - `CORS_ORIGINS=https://breathe-wise-five.vercel.app`
-- Optional: `GEMINI_API_KEY`, `GEMINI_MODEL`, and `OPENAQ_API_KEY`
+- Optional: `DB_SSL_CA` for a remote MySQL provider whose CA is not in the system store; `GEMINI_API_KEY`, `GEMINI_MODEL`, and `OPENAQ_API_KEY`
 - Optional: `HTTP_TIMEOUT_SECONDS` (defaults to `12`)
 
 Set the Vercel project environment variable `VITE_API_BASE_URL=https://breathewise-axxi.onrender.com/api` for Production (and Preview if those builds should reach this backend), then redeploy Vercel. The frontend accepts a base URL with or without the trailing `/api` and normalizes it to exactly one `/api` prefix. Do not use `*` in production CORS settings.
+
+For MySQL, a valid MySQL `DATABASE_URL` takes precedence. If it is malformed, incomplete, or uses a different database engine, a complete `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD` configuration is used instead; without either valid configuration, startup fails with a safe configuration error. Remote MySQL connections use verified TLS with the system CA store or `DB_SSL_CA`. Loopback MySQL (`localhost`, `127.0.0.1`, or `::1`) does not use TLS unless `DB_SSL_CA` is explicitly set. Connection-pool pre-ping and recycling remain enabled.
 
 The Render migration command runs before Gunicorn starts; `flask db upgrade` applies pending migrations and does not invoke destructive migration downgrades. Back up the database before deploying schema changes. Never use Flask's development server in production.
 
