@@ -1,10 +1,11 @@
 import axios from 'axios'
 
-const configuredApiUrl = import.meta.env.VITE_API_URL?.trim()
+const configuredApiUrl = import.meta.env.VITE_API_BASE_URL?.trim()
+  || import.meta.env.VITE_API_URL?.trim()
   || (import.meta.env.DEV ? 'http://localhost:5000/api' : '')
 
 if (!configuredApiUrl) {
-  throw new Error('VITE_API_URL must be configured for production builds.')
+  throw new Error('VITE_API_BASE_URL must be configured for production builds.')
 }
 
 function normalizeApiBaseUrl(value) {
@@ -12,11 +13,11 @@ function normalizeApiBaseUrl(value) {
   try {
     url = new URL(value)
   } catch {
-    throw new Error('VITE_API_URL must be an absolute backend URL.')
+    throw new Error('VITE_API_BASE_URL must be an absolute backend URL.')
   }
 
   if (!['http:', 'https:'].includes(url.protocol)) {
-    throw new Error('VITE_API_URL must use HTTP or HTTPS.')
+    throw new Error('VITE_API_BASE_URL must use HTTP or HTTPS.')
   }
 
   const path = url.pathname.replace(/\/+$/, '').replace(/(?:\/api)+$/i, '')
@@ -47,7 +48,7 @@ function getApiErrorMessage(error) {
   }
 
   if (error?.request) {
-    return 'Unable to reach the BreatheWise API. Check VITE_API_URL, backend availability, and the backend CORS settings.'
+    return 'Unable to reach the BreatheWise API. Check VITE_API_BASE_URL, backend availability, and the backend CORS settings.'
   }
 
   return error?.message || 'Something went wrong. Please try again.'
@@ -55,7 +56,7 @@ function getApiErrorMessage(error) {
 
 const api = axios.create({
   baseURL: normalizeApiBaseUrl(configuredApiUrl),
-  timeout: 15000,
+  timeout: 60000,
 })
 
 api.interceptors.request.use((config) => {

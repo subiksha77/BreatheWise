@@ -16,7 +16,9 @@ def impact_summary():
 @jwt_required()
 def activities():
     user_id = int(get_jwt_identity())
-    return jsonify(ImpactService.get_dashboard_summary(user_id)["activities"]), 200
+    return jsonify({
+        "activities": ImpactService.get_dashboard_summary(user_id)["recent_activities"],
+    }), 200
 
 
 @impact_bp.post("/activities")

@@ -52,11 +52,11 @@ The React app calls a Flask REST API. Flask services validate requests, contact 
    Get-Content database\schema.sql | mysql -u breathewise -p urban_air_quality
    ```
 
-   Flask also calls SQLAlchemy `create_all()` at startup to create absent tables. It does not migrate existing columns; apply schema changes deliberately when upgrading an existing deployment.
+   The application does not create or alter tables at startup. Use Flask-Migrate to apply the checked-in migrations; the initial migration creates missing tables without dropping or rewriting existing tables.
 
 3. Copy `backend\.env.example` to `backend\.env` and set `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, and strong random `SECRET_KEY` / `JWT_SECRET_KEY` values. Set `GEMINI_API_KEY` and `OPENAQ_API_KEY` if available. Do not commit `.env` files.
 
-4. Copy `frontend\.env.example` to `frontend\.env.local` if the Flask API is not at `http://localhost:5000/api`.
+4. Copy `frontend\.env.example` to `frontend\.env.local` for the deployed Render API, or set `VITE_API_BASE_URL=http://localhost:5000/api` for local development.
 
 The backend intentionally does not switch to in-memory SQLite when MySQL is missing. Startup will fail with a database connection error until its MySQL settings are valid. SQLite is used only by the automated test configuration.
 
@@ -87,7 +87,30 @@ npm.cmd run dev
 - API: <http://localhost:5000/api>
 - API health (includes a live database check): <http://localhost:5000/api/health>
 
-For production, serve the frontend build using a static host and run Flask behind a production WSGI server (for example, Gunicorn on Linux or Waitress on Windows). Set `APP_ENV=production` and strong secrets. Do not use Flask's development server in production.
+## Deployment configuration
+
+The project has no Render manifest. The existing Render URL is `https://breathewise-axxi.onrender.com`, as recorded in `frontend\.env.example`. The Flask application is exported as `app` from `backend\app.py`; there is no `main.py`.
+
+Configure the Render web service with:
+
+- Root Directory: `backend`
+- Python runtime: Python 3.13 (the project is tested with Python 3.13)
+- Build Command: `pip install -r requirements.txt`
+- Start Command: `flask --app app db upgrade && gunicorn app:app --bind 0.0.0.0:$PORT`
+- Health Check Path: `/api/health`
+
+Set these Render environment variables (database and API credentials must be entered as secrets in Render, not committed):
+
+- `APP_ENV=production`
+- `DATABASE_URL=mysql+pymysql://<user>:<password>@<host>:<port>/<database>?charset=utf8mb4` (or configure `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, and `DB_NAME`; this app is configured for MySQL)
+- `SECRET_KEY` and `JWT_SECRET_KEY`: separate, random values of at least 32 characters
+- `CORS_ORIGINS=https://breathe-wise-five.vercel.app`
+- Optional: `GEMINI_API_KEY`, `GEMINI_MODEL`, and `OPENAQ_API_KEY`
+- Optional: `HTTP_TIMEOUT_SECONDS` (defaults to `12`)
+
+Set the Vercel project environment variable `VITE_API_BASE_URL=https://breathewise-axxi.onrender.com/api` for Production (and Preview if those builds should reach this backend), then redeploy Vercel. The frontend accepts a base URL with or without the trailing `/api` and normalizes it to exactly one `/api` prefix. Do not use `*` in production CORS settings.
+
+The Render migration command runs before Gunicorn starts; `flask db upgrade` applies pending migrations and does not invoke destructive migration downgrades. Back up the database before deploying schema changes. Never use Flask's development server in production.
 
 ## API reference
 
@@ -96,9 +119,8 @@ See [`API.md`](API.md) for routes, authentication, and example payloads.
 ## Testing
 
 ```powershell
-Set-Location backend
 python -m pytest -q
-Set-Location ..\frontend
+Set-Location frontend
 npm.cmd run build
 npm.cmd run lint
 ```

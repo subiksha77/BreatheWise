@@ -1,8 +1,12 @@
 # BreatheWise API
 
-Base URL: `http://localhost:5000/api`
+Local base URL: `http://localhost:5000/api`
+
+Production base URL: `https://breathewise-axxi.onrender.com/api`
 
 Protected endpoints require `Authorization: Bearer <access_token>`. Public environmental and city-search endpoints do not require a login. JSON request bodies use `Content-Type: application/json`.
+
+`GET /api` returns the API service status. `GET /api/health` checks the database connection.
 
 ## Health and environmental data
 
@@ -58,7 +62,7 @@ Gemini is configured by `GEMINI_API_KEY` and `GEMINI_MODEL` in the backend envir
 | POST | `/sustainability/compare` | Compare `{ "distance_km", "baseline_mode", "lat", "lon", "location_name" }` against transport alternatives and available air-quality context |
 | POST | `/sustainability/tips` | `{ "lat", "lon", "location_name" }`; sustainable tips use available environmental context |
 | GET | `/impact` | Weekly/monthly/all-time totals, trend, badges, challenges, and recent activities |
-| GET / POST | `/activities` | List recent activities or record a validated activity |
+| GET / POST | `/activities` | List recent activities as `{ "activities": [...] }` or record a validated activity |
 | DELETE | `/activities/{activity_id}` | Remove an owned activity and refresh impact aggregates |
 | GET | `/alerts` | List the user's saved pollution alerts |
 | PUT | `/alerts/{alert_id}/read` | Mark an owned alert as read |

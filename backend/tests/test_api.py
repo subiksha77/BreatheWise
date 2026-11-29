@@ -22,6 +22,7 @@ from config import (
 from extensions import db
 from services import GeminiService
 from services.environmental_service import EnvironmentalService
+from services.sustainability_service import SustainabilityService
 
 
 def test_gemini_client_uses_configured_timeout():
@@ -70,6 +71,16 @@ def test_health_checks_database(client):
     assert response.get_json()["database"] == "connected"
 
 
+def test_api_root_returns_service_status(client):
+    response = client.get("/api")
+    assert response.status_code == 200
+    assert response.get_json() == {
+        "service": "BreatheWise",
+        "status": "ok",
+        "health": "/api/health",
+    }
+
+
 def test_mysql_database_url_uses_pymysql_driver(monkeypatch):
     monkeypatch.setenv(
         "DATABASE_URL",
@@ -115,7 +126,7 @@ def test_production_requires_distinct_strong_secrets(monkeypatch):
 
 
 def test_production_cors_allows_configured_vercel_origin(monkeypatch):
-    origin = "https://breathewise.vercel.app"
+    origin = "https://breathe-wise-five.vercel.app"
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("CORS_ORIGINS", origin)
 
@@ -139,8 +150,34 @@ def test_production_cors_allows_configured_vercel_origin(monkeypatch):
     assert response.headers["Access-Control-Allow-Origin"] == origin
 
 
+def test_production_cors_includes_current_vercel_origin(monkeypatch):
+    configured_origin = "https://breathewise.vercel.app"
+    deployed_origin = "https://breathe-wise-five.vercel.app"
+    monkeypatch.setenv("APP_ENV", "production")
+    monkeypatch.setenv("CORS_ORIGINS", configured_origin)
+
+    class ProductionConfig:
+        TESTING = False
+        SECRET_KEY = "s" * 40
+        JWT_SECRET_KEY = "j" * 40
+        CORS_ORIGINS = [configured_origin]
+        SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+        SQLALCHEMY_ENGINE_OPTIONS = {}
+
+    app = create_app(ProductionConfig)
+    response = app.test_client().options(
+        "/api/health",
+        headers={
+            "Origin": deployed_origin,
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+
+    assert response.headers["Access-Control-Allow-Origin"] == deployed_origin
+
+
 def test_production_startup_does_not_create_database_tables(monkeypatch):
-    origin = "https://breathewise.vercel.app"
+    origin = "https://breathe-wise-five.vercel.app"
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("CORS_ORIGINS", origin)
 
@@ -210,6 +247,9 @@ def test_impact_activity_is_persisted_and_aggregated(client):
     assert summary.status_code == 200
     assert summary.get_json()["weekly"]["actions_completed"] == 1
     assert len(summary.get_json()["daily_trend"]) == 1
+    activities = client.get("/api/activities", headers=headers)
+    assert activities.status_code == 200
+    assert activities.get_json()["activities"][0]["id"] == created.get_json()["activity"]["id"]
 
 
 def test_impact_history_is_empty_until_an_activity_is_recorded(client):
@@ -389,3 +429,19 @@ def test_missing_key_chat_fallback_answers_common_air_quality_question():
     assert "2.5 micrometres or smaller" in response
     assert "PM2.5**: 12.4" in response
     assert "GEMINI_API_KEY` is not configured" in response
+
+
+def test_sustainability_ai_failure_returns_general_guidance():
+    app = create_app(TestingConfig)
+    app.config["GEMINI_API_KEY"] = "test-key"
+
+    with app.app_context(), patch(
+        "services.sustainability_service.genai.Client",
+        side_effect=RuntimeError("AI provider unavailable"),
+    ):
+        response = SustainabilityService.get_ai_sustainability_tips({}, {})
+
+    assert response["ai_available"] is False
+    assert response["source"] == "general_guidance"
+    assert "temporarily unavailable" in response["status_message"]
+    assert response["tips"]

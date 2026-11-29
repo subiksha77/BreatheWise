@@ -14,6 +14,7 @@ from routes.location_routes import location_bp
 from routes.environmental_routes import environmental_bp
 
 logger = logging.getLogger(__name__)
+DEPLOYED_FRONTEND_ORIGIN = "https://breathe-wise-five.vercel.app"
 
 
 def create_app(config_object=None):
@@ -21,6 +22,11 @@ def create_app(config_object=None):
     app.config.from_object(config_object or Config)
 
     is_production = os.getenv("APP_ENV", "development").lower() == "production"
+    cors_origins = list(app.config.get("CORS_ORIGINS", []))
+    if DEPLOYED_FRONTEND_ORIGIN not in cors_origins:
+        cors_origins.append(DEPLOYED_FRONTEND_ORIGIN)
+    app.config["CORS_ORIGINS"] = cors_origins
+
     if not app.config.get("TESTING") and is_production:
         unsafe_values = {"dev-only-change-in-production", "dev-jwt-only-change-in-production"}
         secret_key = str(app.config.get("SECRET_KEY") or "").strip()
@@ -35,7 +41,6 @@ def create_app(config_object=None):
             raise RuntimeError(
                 "Set distinct SECRET_KEY and JWT_SECRET_KEY values of at least 32 characters before production startup."
             )
-        cors_origins = app.config.get("CORS_ORIGINS", [])
         if (
             not os.getenv("CORS_ORIGINS", "").strip()
             or not cors_origins
@@ -66,6 +71,14 @@ def create_app(config_object=None):
     app.register_blueprint(ai_bp)
     app.register_blueprint(sustainability_bp)
     app.register_blueprint(impact_bp)
+
+    @app.get("/api")
+    def api_status():
+        return jsonify({
+            "service": "BreatheWise",
+            "status": "ok",
+            "health": "/api/health",
+        }), 200
 
     @app.get("/api/health")
     def health():

@@ -18,6 +18,40 @@ logger = logging.getLogger(__name__)
 
 class SustainabilityService:
     @staticmethod
+    def _general_tips(status_message: str) -> dict:
+        return {
+            "ai_available": False,
+            "source": "general_guidance",
+            "status_message": status_message,
+            "tips": [
+                {
+                    "title": "Choose shared transport",
+                    "action": "Use public transit or share a ride when it works for your route.",
+                    "co2_context": "Compare estimated personal trip emissions using your distance and transport mode.",
+                    "safety_consideration": "Check current air quality before choosing strenuous outdoor travel.",
+                },
+                {
+                    "title": "Reduce home electricity use",
+                    "action": "Switch off unused lighting and choose efficient appliances when replacing equipment.",
+                    "co2_context": "Savings depend on the electricity mix and the energy actually avoided.",
+                    "safety_consideration": "Keep ventilation and indoor comfort appropriate for your household.",
+                },
+                {
+                    "title": "Plan walking and cycling thoughtfully",
+                    "action": "For short trips, consider walking or cycling when pollution, weather, and route safety allow.",
+                    "co2_context": "Avoided emissions vary with the motorized trip replaced.",
+                    "safety_consideration": "Use lower-traffic routes and avoid strenuous outdoor activity during elevated pollution.",
+                },
+                {
+                    "title": "Make lower-impact habits repeatable",
+                    "action": "Group errands and plan trips to avoid unnecessary journeys.",
+                    "co2_context": "Fewer or shorter motorized trips can reduce an individual's estimated travel footprint.",
+                    "safety_consideration": "No individual action alone guarantees a measurable city-wide AQI change.",
+                },
+            ],
+        }
+
+    @staticmethod
     def compare_alternatives(payload: dict, env_data: dict) -> Tuple[dict, int]:
         try:
             distance_km = float(payload.get("distance_km"))
@@ -83,43 +117,11 @@ class SustainabilityService:
         api_key = current_app.config.get("GEMINI_API_KEY", "").strip() or current_app.config.get("GOOGLE_API_KEY", "").strip()
         model_name = current_app.config.get("GEMINI_MODEL", "gemini-3.1-flash-lite").strip() or "gemini-3.1-flash-lite"
         if not api_key or api_key == "your_google_gemini_api_key":
-            return {
-                "ai_available": False,
-                "source": "general_guidance",
-                "status_message": "GEMINI_API_KEY is not configured. Showing practical general suggestions instead.",
-                "tips": [
-                    {
-                        "title": "Choose shared transport",
-                        "action": "Use public transit or share a ride when it works for your route.",
-                        "co2_context": "Compare estimated personal trip emissions using your distance and transport mode.",
-                        "safety_consideration": "Check current air quality before choosing strenuous outdoor travel.",
-                    },
-                    {
-                        "title": "Reduce home electricity use",
-                        "action": "Switch off unused lighting and choose efficient appliances when replacing equipment.",
-                        "co2_context": "Savings depend on the electricity mix and the energy actually avoided.",
-                        "safety_consideration": "Keep ventilation and indoor comfort appropriate for your household.",
-                    },
-                    {
-                        "title": "Plan walking and cycling thoughtfully",
-                        "action": "For short trips, consider walking or cycling when pollution, weather, and route safety allow.",
-                        "co2_context": "Avoided emissions vary with the motorized trip replaced.",
-                        "safety_consideration": "Use lower-traffic routes and avoid strenuous outdoor activity during elevated pollution.",
-                    },
-                    {
-                        "title": "Make lower-impact habits repeatable",
-                        "action": "Group errands and plan trips to avoid unnecessary journeys.",
-                        "co2_context": "Fewer or shorter motorized trips can reduce an individual's estimated travel footprint.",
-                        "safety_consideration": "No individual action alone guarantees a measurable city-wide AQI change.",
-                    },
-                ],
-            }
+            return SustainabilityService._general_tips(
+                "GEMINI_API_KEY is not configured. Showing practical general suggestions instead."
+            )
 
         timeout_ms = max(1, int(current_app.config.get("HTTP_TIMEOUT_SECONDS", 12))) * 1000
-        client = genai.Client(
-            api_key=api_key,
-            http_options=types.HttpOptions(timeout=timeout_ms),
-        )
         current_aq = (env_data.get("air_quality") or {}).get("current") or {}
         prompt = (
             "Provide 4 concise, practical sustainable living tips for a family based on their transport preference and today's AQI. "
@@ -127,23 +129,26 @@ class SustainabilityService:
             f"USER: {json.dumps(user_context, default=str)}\nAQI: {json.dumps(current_aq, default=str)}"
         )
         try:
+            client = genai.Client(
+                api_key=api_key,
+                http_options=types.HttpOptions(timeout=timeout_ms),
+            )
             resp = client.models.generate_content(
                 model=model_name,
                 contents=prompt,
                 config=types.GenerateContentConfig(response_mime_type="application/json", temperature=0.3),
             )
             tips = json.loads(resp.text)
+            if not isinstance(tips, list):
+                raise ValueError("Gemini response must be a JSON array.")
             return {
                 "ai_available": True,
                 "source": model_name,
                 "status_message": "Tips generated by Gemini from the available user and environmental context.",
-                "tips": tips if isinstance(tips, list) else [],
+                "tips": tips,
             }
         except Exception as exc:
-            logger.warning("Sustainability AI tips unavailable: %s", exc)
-            return {
-                "ai_available": False,
-                "source": "general_guidance",
-                "status_message": "Gemini is temporarily unavailable; no personalized AI tips were generated.",
-                "tips": [],
-            }
+            logger.warning("Sustainability AI tips unavailable; error_type=%s.", type(exc).__name__)
+            return SustainabilityService._general_tips(
+                "Gemini is temporarily unavailable. Showing practical general suggestions instead."
+            )
